@@ -130,11 +130,13 @@ function setSpace(i) {
 }
 
 // ---------- Navigation ----------
+const isOnion = u => /^https?:/.test(u) && hostOf(u).replace(/:\d+$/, '').endsWith('.onion');
 function toURL(input) {
   const s = input.trim();
   if (/^(https?|priel|file|chrome-extension):/i.test(s)) { try { return new URL(s).href; } catch { return searchURL(s); } }
   if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/|$)/.test(s)) return 'http://' + s;
-  if (!/\s/.test(s) && /^[^/?#]+\.[a-z]{2,}(:\d+)?([/?#]|$)/i.test(s)) { try { return new URL('https://' + s).href; } catch { /* als Suche behandeln */ } }
+  // .onion verschlüsselt Tor bis zum Server, viele dieser Seiten haben deshalb kein HTTPS.
+  if (!/\s/.test(s) && /^[^/?#]+\.[a-z]{2,}(:\d+)?([/?#]|$)/i.test(s)) { try { const u = new URL('https://' + s); return isOnion(u.href) ? 'http:' + u.href.slice(6) : u.href; } catch { /* als Suche behandeln */ } }
   return searchURL(s);
 }
 
@@ -164,6 +166,8 @@ function go(t, url, { replace = false, history = false, method, body, headers, e
   t.title = t.title && !['Startseite', 'Einstellungen'].includes(t.title) ? t.title : hostOf(url) || url;
   t.engine = engine || engineFor(url);
   t.loading = true; t.missing = null;
+  // Außerhalb von Tor gibt es .onion nicht. Schon die Suche danach würde dem DNS-Anbieter die Adresse verraten.
+  if (isOnion(url) && info.kind !== 'tor') { t.page?.dispose(); t.page = null; t.web?.remove(); t.web = null; t.wid = null; t.engine = 'chromium'; t.fail = { url, code: 'ONION' }; t.title = 'Nur über Tor'; t.loading = false; if (t === active) refresh(); else drawTabs(); return; }
   if (t.engine === 'chromium') loadChromium(t, url); else loadPriel(t, url, { method, body, headers }, history ? t.hist[t.hi].scroll : 0);
   if (t === active) refresh(); else drawTabs();
 }
@@ -269,6 +273,7 @@ function setIcon(t, url, img) {
 
 // ---------- Chromium-Modus ----------
 let gen = 0;
+let torOn = false; // nur im Tor-Fenster von Bedeutung
 const early = new Map(); // Warnungen, die eintreffen, bevor ein neuer Tab seine ID kennt
 function loadChromium(t, url) {
   t.page?.dispose(); t.page = null;
@@ -318,6 +323,12 @@ function loadChromium(t, url) {
   on('page-title-updated', e => { t.title = e.title; visit(t.url, e.title); drawTabs(); if (t === active) showAddress(); });
   on('did-fail-load', e => {
     if (!e.isMainFrame || e.errorCode === -3 || t.fail?.malware) return;
+    const u = e.validatedURL || t.url;
+    if (info.kind === 'tor' && isWeb(u)) { // Der erste Weg durch das Tor-Netzwerk dauert oft länger, als Chromium wartet
+      if (t.again?.url !== u) t.again = { url: u, n: 0 };
+      if (torOn && t.again.n < 2 && /TIMED_OUT|SOCKS|EMPTY_RESPONSE|CONNECTION_(RESET|CLOSED)/.test(e.errorDescription)) { t.again.n++; return go(t, u, { history: true }); }
+      t.again = null;
+    }
     t.fail = { url: e.validatedURL || t.url, code: e.errorDescription };
     if (isWeb(t.fail.url)) { t.url = t.fail.url; if (t.hist[t.hi]) t.hist[t.hi].url = t.url; }
     t.title = 'Seite nicht geladen'; t.loading = false;
@@ -339,14 +350,18 @@ function drawFail(t) {
   box.hidden = !f;
   if (!f) return;
   const b = (text, run, cls = '') => el('button.btn' + cls, { onclick: run }, text), h = hostOf(f.url);
-  const plain = f.url.startsWith('https:') && !f.malware && !['CRASH', 'ERR_NAME_NOT_RESOLVED', 'ERR_INTERNET_DISCONNECTED', 'ERR_PROXY_CONNECTION_FAILED', 'ERR_SOCKS_CONNECTION_FAILED'].includes(f.code) && store.settings.shields.https;
+  const onion = isOnion(f.url), plain = f.url.startsWith('https:') && !onion && !f.malware && !['CRASH', 'ERR_NAME_NOT_RESOLVED', 'ERR_INTERNET_DISCONNECTED', 'ERR_PROXY_CONNECTION_FAILED', 'ERR_SOCKS_CONNECTION_FAILED'].includes(f.code) && store.settings.shields.https;
   const retry = b('Erneut versuchen', () => go(t, f.url, { history: true }), '.main');
   const [title, text] = f.phishing ? ['Diese Website ist vermutlich eine Fälschung', `${h} steht auf einer Liste von Betrugsseiten, die Passwörter oder Zahlungsdaten stehlen. Priel hat die Seite nicht geladen.`]
     : f.malware ? ['Diese Website verbreitet Schadsoftware', `${h} steht auf einer Liste bekannter Verteiler von Schadsoftware. Priel hat die Seite nicht geladen.`]
+    : onion && info.kind !== 'tor' ? ['Diese Seite gibt es nur im Tor-Netzwerk', '.onion-Adressen funktionieren nur in einem Tor-Fenster. Priel hat nichts gesendet.']
+    : onion && /SSL/.test(f.code) ? ['Die .onion-Seite lehnt die Verbindung ab', 'Tor hat den Server erreicht, aber er bricht den verschlüsselten Aufbau ab. Das liegt an der Website. Versuche es später noch einmal oder öffne ihre normale Adresse in diesem Tor-Fenster.']
+    : onion && torOn && /SOCKS|PROXY|TIMED_OUT/.test(f.code) ? ['Die .onion-Seite ist nicht erreichbar', 'Tor ist verbunden, findet den Server aber nicht. Er ist offline, oder die Adresse hat einen Tippfehler.']
     : f.code === 'CRASH' ? ['Diese Seite ist abgestürzt', 'Lade sie neu, um weiterzumachen.']
       : /PROXY|SOCKS/.test(f.code) ? [info.kind === 'tor' ? 'Tor ist noch nicht verbunden' : 'Das VPN ist nicht verbunden', info.kind === 'tor' ? 'Sobald die Verbindung steht, kannst du die Seite laden. Bis dahin sendet dieses Fenster nichts.' : 'Priel blockiert den Datenverkehr, bis das VPN wieder verbunden ist.']
         : ['Seite nicht geladen', NET_ERRORS[Object.keys(NET_ERRORS).find(k => f.code.includes(k))] || 'Die Verbindung zur Website ist fehlgeschlagen.'];
-  box.replaceChildren(el('div', {}, icon('warn'), el('h1', {}, title), el('p', {}, text), el('code', {}, f.url + (f.malware ? '' : '\n' + f.code)), el('div.btns', {},
+  box.replaceChildren(el('div', {}, icon('warn'), el('h1', {}, title), el('p', {}, text), el('code', {}, f.url + (f.malware || f.code === 'ONION' ? '' : '\n' + f.code)), el('div.btns', {},
+    f.code === 'ONION' ? b('Im Tor-Fenster öffnen', () => native.windowTor(f.url), '.main') :
     f.malware ? [b('Zurück', () => (t.hi > 0 ? step(t, -1) : go(t, START)), '.main'), b('Trotzdem öffnen', async () => { if (await ask({ title: f.phishing ? 'Betrugsseite trotzdem öffnen?' : 'Schadseite trotzdem öffnen?', text: `Priel schützt dich auf ${h} dann nicht mehr vor dieser Warnung, bis du das Fenster schließt.`, ok: 'Trotzdem öffnen' })) { await native.allow('malware', f.url); go(t, f.url, { history: true }); } })]
       : [retry, plain ? b('Ohne Verschlüsselung öffnen', async () => { if (await ask({ title: 'Ohne Verschlüsselung öffnen?', text: `Andere im selben Netz könnten mitlesen, was du auf ${h} siehst und eingibst.`, ok: 'Öffnen' })) { await native.allow('http', f.url); go(t, 'http:' + f.url.slice(6), { history: true }); } }) : null])));
 }
@@ -688,11 +703,11 @@ function warned(id, url, phishing) { const t = tabs.find(x => x.wid === id); if 
 
 // ---------- Schutz ----------
 function drawLock(t) {
-  const b = $('#b-lock'), secure = t.url.startsWith('https:') && !t.fail;
+  const b = $('#b-lock'), onion = isOnion(t.url), secure = (t.url.startsWith('https:') || onion) && !t.fail;
   b.hidden = !isWeb(t.url) || !!t.fail;
   b.replaceChildren(icon(secure ? 'lock' : 'warn'), secure ? '' : 'Nicht sicher');
   b.className = secure ? '' : 'bad';
-  b.title = secure ? 'Die Verbindung ist verschlüsselt' : 'Die Verbindung ist nicht verschlüsselt. Gib hier keine Passwörter ein.';
+  b.title = onion ? 'Tor verschlüsselt die Verbindung bis zur .onion-Seite' : secure ? 'Die Verbindung ist verschlüsselt' : 'Die Verbindung ist nicht verschlüsselt. Gib hier keine Passwörter ein.';
 }
 const siteKey = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const siteOn = t => store.settings.sites[siteKey(t.url)] !== false;
@@ -815,6 +830,7 @@ $('#b-vpn').onclick = () => openSettings('vpn');
 native.on('tor', s => { redrawIf('tor'); if (info.kind === 'tor') showTor(s); });
 let torWas = '';
 function showTor(s) {
+  torOn = s.state === 'on';
   $('#kind').textContent = s.state === 'on' ? 'Tor' : s.state === 'error' ? 'Tor: Fehler' : s.error ? 'Tor wird blockiert' : s.bridge ? `Tor verbindet über Brücke: ${s.progress} %` : `Tor verbindet: ${s.progress} %`;
   $('#kind').title = s.error;
   if (s.error) $('#start .about').textContent = s.error;

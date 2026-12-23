@@ -237,6 +237,7 @@ function startDownload(c, item, wc) {
 
 // ---------- Netzwerk für die eigene Engine ----------
 function httpRequest(ctx, { url, method = 'GET', headers = {}, body, page, credentials }) {
+  if (hostname(url).endsWith('.onion') && ctx.kind !== 'tor') return Promise.reject(new Error('.onion-Adressen funktionieren nur im Tor-Fenster.'));
   return new Promise((resolve, reject) => {
     const req = net.request({ url, method, redirect: 'manual', session: session.fromPartition(ctx.priel), useSessionCookies: credentials === 'include' });
     let final = url;
@@ -312,7 +313,7 @@ handle('nav-index', (ctx, id) => { const h = guest(ctx, id)?.navigationHistory; 
 handle('active-tab', (ctx, id) => { const wc = guest(ctx, id); if (wc && ctx.ext) ctx.ext.api.selectTab(wc); });
 handle('full', (ctx, on) => ctx.win.setFullScreen(!!on));
 handle('window:private', ctx => { openWindow('private', ctx.profile); });
-handle('window:tor', ctx => { openWindow('tor', ctx.profile); });
+handle('window:tor', (ctx, url) => { openWindow('tor', ctx.profile, /^https?:\/\//.test(url || '') ? String(url) : undefined); });
 handle('permission', (ctx, id, ok) => {
   const a = ctx.asks.get(id);
   if (!a) return;

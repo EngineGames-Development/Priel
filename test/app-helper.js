@@ -1,10 +1,12 @@
 // Gemeinsame Helfer für die Durchläufe in der echten App. Jeder Lauf nutzt ein eigenes, temporäres Profil.
 import { app, BrowserWindow, dialog } from 'electron';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 export const wait = ms => new Promise(r => setTimeout(r, ms));
+// Profile früherer Läufe wegräumen. Ein laufender Test ist nie älter als eine Stunde.
+for (const n of readdirSync(tmpdir())) if (n.startsWith('priel-test-')) try { const f = path.join(tmpdir(), n); if (Date.now() - statSync(f).mtimeMs > 36e5) rmSync(f, { recursive: true, force: true }); } catch { /* noch benutzt */ }
 export const userData = mkdtempSync(path.join(tmpdir(), 'priel-test-'));
 app.setPath('userData', userData);
 app.setPath('downloads', (mkdirSync(path.join(userData, 'dl')), path.join(userData, 'dl')));
@@ -39,6 +41,14 @@ export function drive(win) {
     text: s => js(`return document.querySelector(${JSON.stringify(s)})?.innerText || ''`),
   };
   return d;
+}
+
+/** Führt run aus und nennt alle Namen, die Chromium dabei wirklich beim DNS abgefragt hat. */
+export async function dnsDuring(run) {
+  const { netLog } = await import('electron'), file = path.join(userData, 'net.json');
+  await netLog.startLogging(file); try { await run(); } finally { await netLog.stopLogging(); }
+  const log = JSON.parse(readFileSync(file, 'utf8')), T = log.constants.logEventTypes, jobs = new Set([T.HOST_RESOLVER_MANAGER_JOB, T.HOST_RESOLVER_SYSTEM_TASK, T.HOST_RESOLVER_DNS_TASK, T.DNS_TRANSACTION]);
+  return [...new Set(log.events.filter(e => jobs.has(e.type)).map(e => String(e.params?.host || e.params?.hostname || '')).filter(Boolean))];
 }
 
 export async function nextWindow(run) {

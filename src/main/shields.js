@@ -138,6 +138,7 @@ export class Shields {
     ses.webRequest.onBeforeRequest(filter, (d, cb) => {
       try {
         const s = on(d), h = hostname(d.url);
+        if (h.endsWith('.onion') && ctx.kind !== 'tor') return cb({ cancel: true }); // sonst sieht der DNS-Anbieter die Adresse
         if (d.resourceType === 'mainFrame') {
           if (s.malware && !ctx.allowed.has('malware:' + h) && this.isMalware(d.url)) { ctx.blockedPage?.(d.webContents, d.url); return cb({ cancel: true }); }
           if (s.malware && !ctx.allowed.has('malware:' + h) && this.isPhishing(d.url)) { ctx.blockedPage?.(d.webContents, d.url, true); return cb({ cancel: true }); }

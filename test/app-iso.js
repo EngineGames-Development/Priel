@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { runApp, check, wait, nextWindow, userData } from './app-helper.js';
+import { runApp, check, wait, nextWindow, userData, dnsDuring } from './app-helper.js';
 
 const server = createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(`<title>Seite ${q.url}</title><h1>${q.url}</h1>`); }).listen(0, '127.0.0.1');
 
@@ -10,6 +10,17 @@ runApp(50000, async d => {
   const U = `http://127.0.0.1:${server.address().port}`;
   await d.go(U + '/normal'); await d.loaded('Seite /normal');
   await d.page(`document.cookie='wer=normal;max-age=9999';localStorage.wer='normal'`);
+
+  // .onion außerhalb von Tor: Hinweis statt Fehler, und der Name geht nicht an den DNS-Anbieter
+  const O = 'abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion';
+  const asked = await dnsDuring(async () => {
+    await d.go(O); check('.onion im normalen Fenster: Hinweis auf Tor', await d.until(`document.querySelector('#fail').innerText.includes('nur im Tor-Netzwerk')&&document.querySelector('#fail').innerText.includes('Im Tor-Fenster öffnen')`), await d.text('#fail')); await d.shot('i-onion');
+    await d.go(U + '/normal'); await d.loaded('Seite /normal');
+    check('Seiten erreichen .onion nicht', await d.page(`fetch('http://${O}/',{mode:'no-cors'}).then(()=>'da',()=>'weg')`) === 'weg');
+    await d.page(`location.href='http://${O}/x'`).catch(() => {}); await wait(1200);
+    await d.js(`await native.fetch({url:'http://${O}/'}).catch(()=>0)`);
+  });
+  check('Keine DNS-Abfrage nach .onion', !asked.some(h => h.includes('.onion')), asked);
 
   const p = await nextWindow(() => d.key('n', ['control', 'shift']));
   await p.shot('i-privat');
