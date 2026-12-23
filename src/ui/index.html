@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Priel</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="devtools.css">
+<script type="importmap">{"imports":{"quickjs-emscripten-core":"/node_modules/quickjs-emscripten-core/dist/index.mjs","@jitl/quickjs-ffi-types":"/node_modules/@jitl/quickjs-ffi-types/dist/index.mjs","@jitl/quickjs-singlefile-mjs-release-sync":"/node_modules/@jitl/quickjs-singlefile-mjs-release-sync/dist/index.mjs"}}</script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<nav id="side" aria-label="Seitenleiste">
+  <button id="logo" title="Startseite"></button>
+  <div id="spaces"></div>
+  <div id="pins"></div>
+  <div class="side-end">
+    <button id="b-marks" title="Lesezeichen (Strg+B)"></button>
+    <button id="b-history" title="Verlauf (Strg+H)"></button>
+    <button id="b-downloads" title="Downloads (Strg+J)"></button>
+    <button id="b-settings" title="Einstellungen"></button>
+    <button id="b-more" title="Menü"></button>
+  </div>
+</nav>
+<header id="strip"><div id="tabs" role="tablist"></div><button id="b-new" title="Neuer Tab (Strg+T)"></button><span id="kind" hidden></span></header>
+<div id="bar">
+  <div class="group">
+    <button id="b-back" title="Zurück (Alt+←)"></button>
+    <button id="b-fwd" title="Vorwärts (Alt+→)"></button>
+    <button id="b-reload" title="Neu laden (F5)"></button>
+  </div>
+  <div id="address"><button id="b-lock"></button><input id="url" aria-label="Adresse" spellcheck="false" autocomplete="off"><div id="suggest" hidden></div></div>
+  <div class="group">
+    <div id="exts"></div>
+    <button id="b-update" hidden>Update</button>
+    <button id="b-vpn" hidden></button>
+    <button id="b-engine"></button>
+    <button id="b-shield" title="Schutz für diese Website"></button>
+    <button id="b-star" title="Lesezeichen setzen (Strg+D)"></button>
+    <button id="b-shot" title="Seite als Bild speichern"></button>
+    <button id="b-dev" title="Entwicklerwerkzeuge (F12)"></button>
+  </div>
+  <div id="progress"></div>
+</div>
+<main id="stage">
+  <div id="view">
+    <section id="start">
+      <canvas id="wall"></canvas>
+      <div class="start-inner">
+        <form id="search"><span class="search-mark"></span><input id="q" placeholder="Im Web suchen" aria-label="Im Web suchen" autocomplete="off" spellcheck="false"><button title="Suchen"></button></form>
+        <p class="about" hidden></p>
+        <div id="dial"></div>
+      </div>
+    </section>
+    <section id="settings" hidden></section>
+    <canvas id="page" tabindex="0" aria-label="Seiteninhalt"></canvas>
+    <div id="views"></div>
+    <div id="fail" hidden></div>
+    <div id="thumb"></div>
+    <div id="needs" hidden><span></span><button class="go">In Chromium öffnen</button><button class="no" title="Ausblenden"></button></div>
+    <div id="askbar" hidden></div>
+    <form id="find" hidden><input aria-label="Auf der Seite suchen" placeholder="Auf der Seite suchen" spellcheck="false"><span></span><button type="button" class="prev" title="Vorheriger Treffer"></button><button type="button" class="next" title="Nächster Treffer"></button><button type="button" class="no" title="Schließen"></button></form>
+    <div id="hint"></div>
+  </div>
+  <section id="dev" hidden></section>
+</main>
+<aside id="panel" hidden></aside>
+<div id="pop" hidden></div>
+<div id="pwpop" hidden></div>
+<div id="menu" hidden></div>
+<dialog id="dlg"></dialog>
+</body>
+</html>

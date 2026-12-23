@@ -1,0 +1,7 @@
+node_modules/
+dist/
+vendor/tor/tor.exe
+vendor/wireproxy.exe
+vendor/tor/lyrebird.exe
+vendor/filters/
+*.pem

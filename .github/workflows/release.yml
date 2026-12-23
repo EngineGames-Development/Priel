@@ -1,0 +1,38 @@
+# Baut jede Woche eine Fassung mit dem neuesten Electron (und damit Chromium), testet, signiert und veröffentlicht sie.
+name: Release
+on:
+  schedule: [{ cron: '0 4 * * 2' }]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: release
+jobs:
+  # Ohne hinterlegten Signaturschlüssel passiert nichts.
+  key:
+    runs-on: ubuntu-latest
+    outputs: { ready: '${{ steps.k.outputs.ready }}' }
+    steps:
+      - id: k
+        run: if [ -n "$K" ]; then echo ready=yes >> "$GITHUB_OUTPUT"; else echo "::notice::PRIEL_UPDATE_KEY fehlt, kein Release."; fi
+        env: { K: '${{ secrets.PRIEL_UPDATE_KEY }}' }
+  build:
+    needs: key
+    if: needs.key.outputs.ready == 'yes'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm install --save-dev electron@latest
+      - run: npm run vendor
+      - run: npm version --no-git-tag-version 1.2.${{ github.run_number }}
+      - run: npm test
+      - run: npm run test:core
+      - run: npm run test:iso
+      - run: npm run test:pw
+      - run: npm run dist
+      - run: npm run release
+        env: { PRIEL_UPDATE_KEY: '${{ secrets.PRIEL_UPDATE_KEY }}' }
+      - run: gh release create v1.2.${{ github.run_number }} dist/Priel-Setup.exe dist/latest.json dist/latest.json.sig --title "Priel 1.2.${{ github.run_number }}" --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }

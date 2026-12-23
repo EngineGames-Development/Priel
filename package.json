@@ -1,0 +1,92 @@
+{
+  "name": "priel-browser",
+  "productName": "Priel",
+  "version": "1.1.1",
+  "private": true,
+  "description": "Privatsphäre-Browser auf Chromium-Basis mit Werbeblocker, Tor-Fenster und WireGuard-VPN",
+  "type": "module",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "test:core": "electron test/app-core.js",
+    "test:iso": "electron test/app-iso.js",
+    "test:vpn": "electron test/app-vpn.js",
+    "test:tor": "electron test/app-tor.js",
+    "vendor": "node scripts/fetch-vendor.mjs",
+    "notices": "node scripts/notices.mjs",
+    "dist": "npm run filters && npm run notices && electron-builder --win nsis",
+    "test:pw": "electron test/app-pw.js",
+    "filters": "node scripts/filters.mjs",
+    "keygen": "node scripts/keygen.mjs",
+    "release": "node scripts/release.mjs"
+  },
+  "dependencies": {
+    "@ghostery/adblocker": "^2.20.3",
+    "@jitl/quickjs-singlefile-mjs-release-sync": "^0.32.0",
+    "electron-chrome-extensions": "^4.10.0",
+    "fflate": "^0.8.4",
+    "quickjs-emscripten-core": "^0.32.0",
+    "tldts-experimental": "^7.6.10"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "Priel",
+  "build": {
+    "appId": "de.priel.browser",
+    "productName": "Priel",
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!node_modules/**/{test,tests,docs,*.map,*.d.ts,*.md}"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "electronLanguages": [
+      "de",
+      "en-US"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Priel",
+      "artifactName": "Priel-Setup.${ext}",
+      "deleteAppDataOnUninstall": false
+    },
+    "extraResources": [
+      {
+        "from": "vendor",
+        "to": "vendor",
+        "filter": [
+          "**/*",
+          "!filters/phishing.txt"
+        ]
+      },
+      {
+        "from": "legal",
+        "to": "legal"
+      }
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableCookieEncryption": true,
+      "onlyLoadAppFromAsar": true,
+      "enableEmbeddedAsarIntegrityValidation": true
+    },
+    "compression": "normal"
+  },
+  "homepage": "https://github.com/EngineGames-Development/priel",
+  "license": "UNLICENSED"
+}

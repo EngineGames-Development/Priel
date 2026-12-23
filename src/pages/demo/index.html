@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Engine-Demo</title>
+<style>
+  :root { --violet: #4f22ff; --ink: #1b1d2b; --teal: #0f8f86 }
+  * { box-sizing: border-box }
+  body { margin: 0; font: 16px/1.55 system-ui; color: var(--ink); background: #f3f3f9 }
+  header { background: linear-gradient(115deg, #12062f, #3a0fb8 55%, #0f8f86); color: #fff; padding: 56px 24px 64px }
+  .wrap { max-width: 920px; margin: 0 auto }
+  h1 { font-size: 40px; line-height: 1.1; margin: 0 0 12px; letter-spacing: -.5px }
+  header p { max-width: 560px; margin: 0; color: #dcd8ff }
+  main { padding: 0 24px 60px }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 18px; margin-top: -32px }
+  section { background: #fff; border-radius: 14px; padding: 20px 22px; box-shadow: 0 4px 18px rgba(30, 20, 90, .1) }
+  section.wide { grid-column: 1 / -1 }
+  h2 { font-size: 18px; margin: 0 0 10px }
+  p { margin: 0 0 10px }
+  button { background: var(--violet); color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-size: 15px }
+  button:hover { background: #6a43ff }
+  .row { display: flex; gap: 10px; align-items: center }
+  .row > .fill { flex: 1 }
+  .chip { flex: 1; padding: 14px 0; text-align: center; border-radius: 8px; background: #ece9ff }
+  .chip:nth-child(2) { flex: 2; background: #d8f3f0 }
+  .chip:hover { transform: translateY(-3px) rotate(-1deg); background: #ffe3c7 }
+  input[type=text] { width: 100%; padding: 9px 11px; font-size: 15px; border: 1px solid #c9c8dc; border-radius: 8px }
+  ul { padding-left: 20px; margin: 10px 0 0 } li.done { color: #8a8ca3; text-decoration: line-through }
+  table { width: 100%; border-collapse: collapse } td, th { border: 1px solid #dcdbe8; padding: 7px 10px; text-align: left } th { background: #f3f1ff }
+  .orb { float: left; width: 74px; height: 74px; border-radius: 50%; margin: 4px 16px 6px 0; background: radial-gradient(circle at 32% 30%, #ffb56b, #b53a6a 55%, #2b0b6e) }
+  .badge { position: relative } .badge::after { content: "neu"; position: absolute; top: -9px; right: -34px; font-size: 11px; background: var(--teal); color: #fff; padding: 1px 6px; border-radius: 8px }
+  code { background: #ece9ff; padding: 1px 5px; border-radius: 4px }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Von Priel selbst gezeichnet</h1>
+  <p>Diese Seite läuft komplett durch die eigene Engine: Parser, DOM, Kaskade, Layout und Display List. Die Skripte führt QuickJS aus.</p>
+</div></header>
+<main><div class="wrap"><div class="grid">
+  <section>
+    <h2>JavaScript und DOM</h2>
+    <p>Zähler: <strong id="n">0</strong></p>
+    <button id="plus">Hochzählen</button>
+  </section>
+  <section>
+    <h2><span class="badge">Flexbox</span></h2>
+    <div class="row"><div class="chip">1</div><div class="chip">2</div><div class="chip">1</div></div>
+  </section>
+  <section>
+    <h2>Uhr per Timer</h2>
+    <svg id="clock" width="96" height="96" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#ece9ff" stroke="#4f22ff" stroke-width="4"/><line id="hh" x1="50" y1="50" x2="50" y2="26" stroke="#1b1d2b" stroke-width="5" stroke-linecap="round"/><line id="mm" x1="50" y1="50" x2="50" y2="14" stroke="#1b1d2b" stroke-width="3" stroke-linecap="round"/><line id="ss" x1="50" y1="50" x2="50" y2="12" stroke="#f29a3c" stroke-width="2"/></svg>
+  </section>
+  <section class="wide">
+    <h2>Aufgabenliste</h2>
+    <form id="add" class="row"><div class="fill"><input type="text" id="what" placeholder="Was ist zu tun?"></div><button>Hinzufügen</button></form>
+    <ul id="list"><li>Klick auf einen Eintrag hakt ihn ab</li></ul>
+  </section>
+  <section>
+    <h2>Float und Verlauf</h2>
+    <div class="orb"></div>
+    <p>Der Text umfließt den Kreis links. Sobald der Kreis zu Ende ist, nutzen die Zeilen wieder die <em>ganze Breite</em> des Kastens, so wie es die Regeln für Floats vorsehen.</p>
+  </section>
+  <section>
+    <h2>Tabelle</h2>
+    <table><tr><th>Stufe</th><th>Datei</th></tr><tr><td>Kaskade</td><td><code>style.js</code></td></tr><tr><td>Layout</td><td><code>layout.js</code></td></tr><tr><td>Zeichnen</td><td><code>paint.js</code></td></tr></table>
+  </section>
+</div></div></main>
+<script>
+  const $ = s => document.querySelector(s);
+  let n = 0;
+  $('#plus').addEventListener('click', () => { $('#n').textContent = ++n; });
+  $('#add').addEventListener('submit', e => {
+    e.preventDefault();
+    const v = $('#what').value.trim();
+    if (!v) return;
+    const li = document.createElement('li');
+    li.textContent = v;
+    $('#list').append(li);
+    $('#what').value = '';
+  });
+  $('#list').addEventListener('click', e => { if (e.target.matches('li')) e.target.classList.toggle('done'); });
+  const hand = (id, deg) => $(id).setAttribute('transform', `rotate(${deg} 50 50)`);
+  function tick() {
+    const d = new Date(), s = d.getSeconds(), m = d.getMinutes() + s / 60, h = d.getHours() + m / 60;
+    hand('#ss', s * 6); hand('#mm', m * 6); hand('#hh', h * 30);
+  }
+  tick();
+  setInterval(tick, 1000);
+  console.log('Demo bereit,', document.querySelectorAll('*').length, 'Elemente');
+</script>
+</body>
+</html>
