@@ -15,7 +15,7 @@
     "test:tor": "electron test/app-tor.js",
     "vendor": "node scripts/fetch-vendor.mjs",
     "notices": "node scripts/notices.mjs",
-    "dist": "npm run filters && npm run notices && electron-builder --win nsis",
+    "dist": "npm run filters && npm run notices && electron-builder --win nsis --publish never",
     "test:pw": "electron test/app-pw.js",
     "filters": "node scripts/filters.mjs",
     "keygen": "node scripts/keygen.mjs",
