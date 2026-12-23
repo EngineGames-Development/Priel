@@ -80,9 +80,19 @@ function parseSelector(s) {
         i = j + 1;
       }
       if (dbl || name === 'before' || name === 'after') {
-        if (name !== 'before' && name !== 'after') throw 0;
+        if (name === 'slotted' && arg) { sel.arg = parseSelectorList(arg); if (!sel.arg.length) throw 0; if (sel.arg.some(l => l.dynamic)) sel.dynamic = true; } else if (name === 'part' && arg) sel.part = arg.split(/\s+/);
+        else if (name !== 'before' && name !== 'after') throw 0;
         sel.pseudo = name;
         sel.spec[2]++;
+      } else if (name === 'host' || name === 'host-context') {
+        k.host = true;
+        sel.spec[1]++;
+        const list = arg && parseSelectorList(arg);
+        if (list) {
+          if (!list.length) throw 0;
+          if (list.some(l => l.dynamic)) sel.dynamic = true;
+          k.tests.push(name === 'host' ? (e, ctx) => list.some(l => matches(e, l, { ...ctx, hover: ctx.hover, active: ctx.active, focus: ctx.focus, host: null })) : e => !!e.closestUp(x => list.some(l => matches(x, l, null))));
+        }
       } else k.tests.push(pseudoClass(name, arg, sel));
     } else { k.tag = ident().toLowerCase(); sel.spec[2]++; }
   }
@@ -168,7 +178,7 @@ function pseudoClass(name, arg, sel) {
     case 'placeholder-shown': return e => e.has('placeholder') && !e.value;
     case 'target': return e => { const h = e.doc.url.split('#')[1]; return !!h && e.id === h; };
     case 'lang': return e => !!e.closest(x => { const l = x.get('lang'); return l === arg || l?.startsWith(arg + '-'); });
-    case 'defined': return () => true;
+    case 'defined': return e => !e.tag.includes('-') || !!e._defined;
     case 'not': case 'is': case 'where': case 'matches': {
       const list = parseSelectorList(arg);
       if (name === 'not' && !list.length) throw 0;
@@ -203,7 +213,11 @@ function pseudoClass(name, arg, sel) {
   }
 }
 
+/** Elternelement; innerhalb eines Shadow-Baums ist der Host für :host erreichbar. */
+const parentOf = (e, ctx) => { const p = e.parent; return p?.type === 'element' ? p : p?.host && ctx?.host === p.host ? p.host : null; };
+
 function matchCompound(e, p, ctx) {
+  if (!!p.host !== (!!ctx?.host && ctx.host === e)) return false;
   if (p.tag && p.tag !== e.tag) return false;
   if (p.id && p.id !== e.attrs.get('id')) return false;
   for (const c of p.classes) if (!e.classes.has(c)) return false;
@@ -224,9 +238,9 @@ export function matches(e, sel, ctx, i = sel.parts.length - 1) {
   if (i === 0) return true;
   switch (p.comb) {
     case ' ':
-      for (let a = e.parent; a?.type === 'element'; a = a.parent) if (matches(a, sel, ctx, i - 1)) return true;
+      for (let a = parentOf(e, ctx); a; a = parentOf(a, ctx)) if (matches(a, sel, ctx, i - 1)) return true;
       return false;
-    case '>': return e.parent?.type === 'element' && matches(e.parent, sel, ctx, i - 1);
+    case '>': { const p = parentOf(e, ctx); return !!p && matches(p, sel, ctx, i - 1); }
     case '+': { const s = prevElement(e); return !!s && matches(s, sel, ctx, i - 1); }
     case '~':
       for (let s = prevElement(e); s; s = prevElement(s)) if (matches(s, sel, ctx, i - 1)) return true;

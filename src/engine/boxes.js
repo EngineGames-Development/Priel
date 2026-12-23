@@ -1,6 +1,8 @@
 // Box-Erzeugung: DOM + Styles -> Box-Baum.
 
-const REPLACED = new Set(['img', 'svg', 'input', 'textarea', 'select', 'video']);
+import { flatChildren } from './dom.js';
+
+const REPLACED = new Set(['img', 'svg', 'input', 'textarea', 'select', 'video', 'canvas', 'iframe']);
 
 export class Box {
   constructor(node, style, inner) {
@@ -89,7 +91,7 @@ function create(node, cx) {
   const kids = [];
   const before = cx.styles.before(node), after = cx.styles.after(node);
   if (before) kids.push(...pseudoBox(node, before));
-  for (const c of node.children) {
+  for (const c of flatChildren(node)) {
     if (c.type === 'text') { if (c.data) kids.push(textBox(c, c.data, s)); } else kids.push(...build(c, cx));
   }
   if (after) kids.push(...pseudoBox(node, after));

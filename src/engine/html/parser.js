@@ -36,6 +36,7 @@ class TreeBuilder {
   get top() { return this.stack[this.stack.length - 1]; }
 
   attach(node, parent = this.top) {
+    parent = parent.content || parent;
     node.parent = parent;
     parent.children.push(node);
     return node;
@@ -96,7 +97,7 @@ class TreeBuilder {
     if (!data) return;
     const blank = !/[^ \t\n\f]/.test(data);
     const t = this.top.tag;
-    if (!this.fragment) {
+    if (!this.fragment && !this.hasOpen('template')) {
       if (t === 'title' || t === 'style' || t === 'script' || t === 'noscript') { this.attach(new Text(data, this.doc)); return; }
       if (!this.hasOpen('body')) {
         if (blank) return;
@@ -106,13 +107,13 @@ class TreeBuilder {
     const cur = this.top;
     if (blank && ['table', 'tbody', 'thead', 'tfoot', 'tr', 'colgroup'].includes(cur.tag)) return;
     if (!blank) this.reconstruct();
-    const last = this.top.children.at(-1);
+    const last = (this.top.content || this.top).children.at(-1);
     if (last?.type === 'text') last.data += data;
     else this.attach(new Text(data, this.doc));
   }
 
   start({ tag, attrs, selfClosing }) {
-    if (!this.fragment) {
+    if (!this.fragment && !this.hasOpen('template')) {
       if (tag === 'html' || tag === 'body') {
         if (tag === 'html' && !this.hasOpen('html')) { this.open('html', attrs); return; }
         if (tag === 'body') this.ensureBody();
@@ -184,7 +185,19 @@ class TreeBuilder {
       if (k >= 0) this.formatting.splice(k, 1);
     }
     if (i <= 0) return;
-    this.popUntil(this.stack[i]);
+    const el = this.stack[i];
+    this.popUntil(el);
+    // Deklarativer Shadow-Baum: <template shadowrootmode="open">
+    const mode = tag === 'template' && !this.fragment && el.get('shadowrootmode');
+    if (mode && el.parent?.type === 'element' && !el.parent.shadow) {
+      const host = el.parent;
+      host.children.splice(host.children.indexOf(el), 1);
+      el.parent = null;
+      const s = host.attachShadow(mode);
+      s.children = el.content.children;
+      s.declared = true;
+      for (const c of s.children) c.parent = s;
+    }
   }
 
   run(html, opts) {

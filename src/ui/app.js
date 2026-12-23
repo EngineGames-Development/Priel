@@ -140,9 +140,9 @@ function toURL(input) {
   return searchURL(s);
 }
 
-function push(t, url, replace) {
+function push(t, url, replace, same) {
   if (replace && t.hi >= 0) { t.hist[t.hi].url = url; return; }
-  if (t.hist[t.hi]?.url === url) return;
+  if (t.hist[t.hi]?.url === url && !same) return;
   t.hist.length = t.hi + 1;
   t.hist.push({ url, scroll: 0 });
   t.hi++;
@@ -178,6 +178,8 @@ function step(t, d) {
   if (pageOf(t)) t.hist[t.hi].scroll = t.page.scroll.y;
   t.hi = i;
   const h = t.hist[i];
+  // Einträge aus pushState gehören zur laufenden Seite: nur melden, nicht neu laden.
+  if (pageOf(t) && h.page && h.page === t.page.uid && !t.pending) { t.url = h.url; t.page.pop(h.url, h.state); if (h.scroll) t.page.scrollTo(h.scroll); refresh(); return; }
   // Innerhalb desselben Chromium-Tabs dessen eigenen Verlauf nutzen: Scrollposition und Formulare bleiben erhalten.
   if (t.web && h.gen === t.web.gen && h.wi !== undefined && !t.fail) { t.silent = h.url; t.url = h.url; t.web.goToIndex(h.wi); refresh(); return; }
   go(t, h.url, { history: true });
@@ -189,13 +191,14 @@ function loadPriel(t, url, req, scroll) {
   t.web?.remove(); t.web = null; t.wid = null;
   const page = t.pending = new Page({
     measure, loadImage, loadFont, releaseFonts, cookies: native.cookiesGet, setCookie: native.cookiesSet, fetch: nativeFetch, userAgent: navigator.userAgent.replace(/\s(Electron|Priel|priel-browser)\/\S+/g, '') + ' Priel/0.1',
+    createCanvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }),
     get scale() { return devicePixelRatio * zoom; },
     requestFrame: f => requestAnimationFrame(f),
     storage: localStorageOf, storageChanged: save,
     navigate: (u, o) => go(t, u, o),
     openTab: u => openFrom(t, u),
     go: n => step(t, n),
-    setURL: (u, rep) => { push(t, u, rep); t.url = u; if (t === active) refresh(); },
+    setURL: (u, rep, state = null) => { if (t.page === page && t.hist[t.hi] && !t.hist[t.hi].page) Object.assign(t.hist[t.hi], { page: page.uid, state: null }); push(t, u, rep, true); Object.assign(t.hist[t.hi], { page: page.uid, state }); t.url = u; if (t === active) refresh(); },
     dialog: (kind, text) => { if (t === active && kind === 'alert') ask({ title: hostOf(t.url) || 'Seite', text, ok: 'OK', cancel: null }); },
     select: ({ options, rect }, done) => {
       if (t !== active) return;
@@ -921,3 +924,6 @@ if (old.length) {
 if (info.start) openTab(info.start); else if (!old.length) openTab();
 setInterval(() => { if (!normal || !store.settings.restore) return; const now = tabs.filter(t => isWeb(t.url)).map(t => ({ url: t.url, title: t.title, ws: t.ws, island: t.island })); if (JSON.stringify(now) !== JSON.stringify(store.tabs)) { store.tabs = now; save(); } }, 2000);
 addEventListener('beforeunload', () => { flush(); });
+
+// Lebende Bindungen, die Tests der App lesen.
+export { active, step };

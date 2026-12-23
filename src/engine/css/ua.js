@@ -1,7 +1,7 @@
 // Browser-eigenes Stylesheet.
 export default `
 html, body, address, article, aside, blockquote, center, dd, details, dialog, dir, div, dl, dt, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr, legend, main, menu, nav, ol, optgroup, p, pre, search, section, summary, ul, listing, xmp { display: block }
-head, link, meta, script, style, title, template, base, noscript, datalist, param, source, track, area, dialog:not([open]), [hidden], iframe, object, audio, canvas, option, optgroup { display: none }
+head, link, meta, script, style, title, template, base, noscript, datalist, param, source, track, area, dialog:not([open]), [hidden], object, audio, option, optgroup { display: none }
 body { margin: 8px }
 p, dl, blockquote, figure, ul, ol, menu, dir, pre { margin-top: 1em; margin-bottom: 1em }
 blockquote, figure { margin-left: 40px; margin-right: 40px }
@@ -28,7 +28,7 @@ tr { display: table-row; vertical-align: inherit } td, th { display: table-cell;
 thead { display: table-header-group; vertical-align: middle } tbody { display: table-row-group; vertical-align: middle } tfoot { display: table-footer-group; vertical-align: middle }
 caption { display: table-caption; text-align: center } col { display: table-column } colgroup { display: table-column-group }
 th { text-align: center }
-img, svg, video { display: inline-block }
+img, svg, video, canvas, iframe { display: inline-block } iframe { border: 2px inset #c0c0c0 } slot { display: contents }
 fieldset { border: 2px groove #c0c0c0; margin: 0 2px; padding: .35em .75em .625em }
 input, button, select, textarea { display: inline-block; font-family: system-ui; font-size: 13.333px; font-weight: 400; font-style: normal; line-height: normal; letter-spacing: 0; text-transform: none; text-align: left; color: #111; margin: 0; box-sizing: border-box; cursor: text }
 input, textarea, select { background-color: #fff; border: 1px solid #8a8a94; border-radius: 3px; padding: 2px 4px }

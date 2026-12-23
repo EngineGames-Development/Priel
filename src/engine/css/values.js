@@ -242,7 +242,7 @@ function borderParts(v) {
 
 /** Kurzform -> Langformen. Ungültige Werte liefern nichts. */
 export function* expandDeclaration(name, value) {
-  name = LOGICAL[name] || name;
+  name = LOGICAL[name] || (name === '-webkit-background-clip' ? 'background-clip' : name);
   if (name.startsWith('--') || /\bvar\(/i.test(value)) { yield [name, value]; return; }
   if (!SHORTHANDS.has(name)) { yield* longhand(name, value); return; }
 
@@ -269,7 +269,7 @@ export function* expandDeclaration(name, value) {
   } else if (name === 'border-radius') {
     const f = four(value.split('/')[0]);
     if (f) for (const [i, c] of ['top-left', 'top-right', 'bottom-right', 'bottom-left'].entries()) if (global || isLen(f[i])) yield [`border-${c}-radius`, f[i]];
-  } else if (name === 'background') yield* background(value, global);
+  } else if (name === 'background') { yield* background(value, global); yield ['background-clip', /\btext\b/i.test(value.replace(/\([^()]*\)/g, '')) ? 'text' : 'border-box']; }
   else if (name === 'mask') {
     for (const [n, v] of background(value, global)) if (n !== 'background-color') yield [n.replace('background', 'mask'), v];
   } else if (name === 'font') yield* font(value, global);
@@ -340,7 +340,7 @@ function* background(value, global) {
       if (l === '/') slash = true;
       else if (/^(url|[\w-]*gradient|image-set)\(/.test(l)) { if (first) r.image = x; }
       else if (/^(no-repeat|repeat|repeat-x|repeat-y|space|round)$/.test(l)) { if (first) r.repeat = l; }
-      else if (/^(scroll|fixed|local|border-box|padding-box|content-box|none)$/.test(l)) continue;
+      else if (/^(scroll|fixed|local|border-box|padding-box|content-box|text|none)$/.test(l)) continue;
       else if (isLen(l) || /^(left|right|top|bottom|center|auto|cover|contain)$/.test(l)) (slash ? size : pos).push(l);
       else if (parseColor(l) && i === layers.length - 1) r.color = l;
       else return;

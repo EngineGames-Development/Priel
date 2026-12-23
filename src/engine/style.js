@@ -2,17 +2,18 @@
 import { parseCSS, parseDeclarations, matchMedia } from './css/parser.js';
 import { matches } from './css/selectors.js';
 import { parseLength, computeLength, parseColor, expandDeclaration, GLOBAL, FONT_SIZES, TRANSPARENT } from './css/values.js';
+import { flatChildren, rootOf, slotOf } from './dom.js';
 import UA from './css/ua.js';
 
 const INHERITED = {
   color: 'rgb(0, 0, 0)', 'font-size': 16, 'font-weight': 400, 'font-style': 'normal', 'font-family': 'serif', 'line-height': 'normal',
   'text-align': 'start', 'text-transform': 'none', 'text-indent': 0, 'letter-spacing': 0, 'white-space': 'normal', 'list-style-type': 'disc', 'list-style-position': 'outside',
-  visibility: 'visible', cursor: 'auto', 'word-break': 'normal', 'overflow-wrap': 'normal', 'border-collapse': 'separate', 'border-spacing': 0, 'pointer-events': 'auto', direction: 'ltr', fill: '', stroke: '',
+  visibility: 'visible', cursor: 'auto', 'word-break': 'normal', 'overflow-wrap': 'normal', 'border-collapse': 'separate', 'border-spacing': 0, 'pointer-events': 'auto', direction: 'ltr', fill: '', stroke: '', '-webkit-text-fill-color': 'currentcolor',
 };
 const RESET = {
   display: 'inline', position: 'static', float: 'none', clear: 'none', width: 'auto', height: 'auto', 'min-width': 'auto', 'min-height': 'auto', 'max-width': 'none', 'max-height': 'none',
   top: 'auto', right: 'auto', bottom: 'auto', left: 'auto', 'z-index': 'auto', opacity: 1, 'overflow-x': 'visible', 'overflow-y': 'visible', 'box-sizing': 'content-box', 'vertical-align': 'baseline',
-  'background-color': TRANSPARENT, 'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%', 'background-size': 'auto', 'mask-image': 'none', 'mask-size': 'auto', 'mask-position': '0% 0%', 'mask-repeat': 'repeat', 'box-shadow': 'none', transform: 'none',
+  'background-color': TRANSPARENT, 'background-image': 'none', 'background-repeat': 'repeat', 'background-position': '0% 0%', 'background-size': 'auto', 'background-clip': 'border-box', clip: 'auto', 'clip-path': 'none', 'mask-image': 'none', 'mask-size': 'auto', 'mask-position': '0% 0%', 'mask-repeat': 'repeat', 'box-shadow': 'none', transform: 'none',
   'text-decoration-line': 'none', 'text-decoration-color': 'currentcolor', 'object-fit': 'fill', 'aspect-ratio': 'auto', content: 'normal',
   'outline-width': 0, 'outline-style': 'none', 'outline-color': 'currentcolor', 'text-overflow': 'clip',
   'flex-direction': 'row', 'flex-wrap': 'nowrap', 'flex-grow': 0, 'flex-shrink': 1, 'flex-basis': 'auto', order: 0, 'justify-content': 'normal', 'align-items': 'normal', 'align-self': 'auto', 'align-content': 'normal', 'justify-items': 'normal', 'justify-self': 'auto', 'row-gap': 0, 'column-gap': 0,
@@ -20,7 +21,7 @@ const RESET = {
 };
 const LENGTHS = new Set(['width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', 'top', 'right', 'bottom', 'left', 'flex-basis', 'row-gap', 'column-gap', 'text-indent', 'letter-spacing', 'border-spacing', 'outline-width', 'vertical-align']);
 const NUMBERS = new Set(['opacity', 'flex-grow', 'flex-shrink', 'order']);
-const COLORS = new Set(['color', 'background-color', 'outline-color', 'text-decoration-color']);
+const COLORS = new Set(['color', '-webkit-text-fill-color', 'background-color', 'outline-color', 'text-decoration-color']);
 for (const s of ['top', 'right', 'bottom', 'left']) {
   RESET['margin-' + s] = RESET['padding-' + s] = RESET[`border-${s}-width`] = 0;
   RESET[`border-${s}-style`] = 'none';
@@ -38,35 +39,30 @@ let uaSheet;
 
 const BLOCKIFY = { inline: 'block', 'inline-block': 'block', 'inline-flex': 'flex', 'inline-grid': 'grid', 'inline-table': 'table', contents: 'contents' };
 
-export class StyleEngine {
-  /** env: { width, height, dark }, state: { hover, active, focus } */
-  constructor(sheets, env, state = {}, fonts = new Map()) {
-    this.sheets = sheets;
-    this.fonts = fonts; // Familienname (klein) -> geladener Alias
+/** Regeln eines Baums (Dokument oder Shadow-Root), nach dem letzten Selektorteil sortiert. */
+class Scope {
+  constructor(sheets, env) {
+    this.byId = new Map(); this.byClass = new Map(); this.byTag = new Map();
+    this.any = []; this.host = []; this.slotted = []; this.parts = [];
     this.keyframes = new Map();
-    this.wide = false; // :has() – DOM-Änderungen wirken auch nach oben
-    this.wideState = false; // :has(:hover) – auch Zustände wirken nach oben
-    uaSheet ??= parseCSS(UA, { origin: 'ua' });
-    this.env = env;
-    this.state = state;
-    this.styles = new Map();
-    this.pseudos = { before: new Map(), after: new Map() };
-    this.byId = new Map(); this.byClass = new Map(); this.byTag = new Map(); this.any = [];
-    this.dynamic = false; // gibt es :hover/:active-Regeln?
-    this.ruleCount = 0;
+    this.dynamic = this.wide = this.wideState = false;
+    this.count = 0;
     let order = 0;
-    for (const sheet of [uaSheet, ...sheets]) {
+    for (const sheet of sheets) {
       if (sheet.media && !matchMedia(sheet.media, env)) continue;
       for (const [k, v] of sheet.keyframes) this.keyframes.set(k, v);
       for (const rule of sheet.rules) {
         if (rule.media.length && !rule.media.every(m => matchMedia(m, env))) continue;
-        this.ruleCount++;
+        this.count++;
         for (const sel of rule.selectors) {
           if (sel.dynamic) this.dynamic = true;
           if (sel.wide) this.wide = true;
           if (sel.wideState) this.wideState = true;
           const k = sel.parts.at(-1);
           const entry = { sel, rule, order: order++, ua: sheet.origin === 'ua' };
+          if (sel.pseudo === 'slotted') { this.slotted.push(entry); continue; }
+          if (sel.pseudo === 'part') { this.parts.push(entry); continue; }
+          if (k.host) { this.host.push(entry); continue; }
           const [map, key] = k.id ? [this.byId, k.id] : k.classes.length ? [this.byClass, k.classes[0]] : k.tag ? [this.byTag, k.tag] : [null];
           if (!map) this.any.push(entry);
           else if (map.has(key)) map.get(key).push(entry);
@@ -75,9 +71,50 @@ export class StyleEngine {
       }
     }
   }
+}
+const ranked = l => l.sort((a, b) => a.sel.weight - b.sel.weight || a.order - b.order);
+let uaScope, sheetNo = 0;
+
+export class StyleEngine {
+  /** env: { width, height, dark }, state: { hover, active, focus } */
+  constructor(sheets, env, state = {}, fonts = new Map(), sheetsOf = () => []) {
+    this.sheets = sheets;
+    this.fonts = fonts; // Familienname (klein) -> geladener Alias
+    this.sheetsOf = sheetsOf; // Stylesheets eines Shadow-Roots
+    uaSheet ??= parseCSS(UA, { origin: 'ua' });
+    uaScope ??= new Scope([uaSheet], env);
+    this.env = env;
+    this.state = state;
+    this.styles = new Map();
+    this.pseudos = { before: new Map(), after: new Map() };
+    this.main = new Scope(sheets, env);
+    this.keyframes = this.main.keyframes;
+    this.scopes = new Map(); // gleiche Stylesheets in vielen Komponenten: nur einmal aufbereiten
+    this.dynamic = this.main.dynamic; // gibt es :hover/:active-Regeln?
+    this.wide = this.main.wide; // :has() – DOM-Änderungen wirken auch nach oben
+    this.wideState = this.main.wideState; // :has(:hover) – auch Zustände wirken nach oben
+    this.ruleCount = this.main.count + uaScope.count;
+  }
+
+  /** Regeln und Selektor-Kontext des Baums, in dem ein Element steht. */
+  scopeOf(root) {
+    if (!root.host) return { rules: this.main, ctx: this.state };
+    if (root._styled?.engine === this && root._styled.run === this.runs) return root._styled;
+    const sheets = this.sheetsOf(root), key = sheets.map(s => s._no ??= ++sheetNo).join();
+    let rules = this.scopes.get(key);
+    if (!rules) {
+      this.scopes.set(key, rules = new Scope(sheets, this.env));
+      this.dynamic ||= rules.dynamic; this.wide ||= rules.wide; this.wideState ||= rules.wideState;
+      this.ruleCount += rules.count;
+    }
+    const ctx = Object.create(this.state);
+    ctx.host = root.host;
+    return root._styled = { engine: this, run: this.runs, rules, ctx };
+  }
 
   /** dirty: Menge geänderter Elemente. Alles außerhalb ihrer Teilbäume wird übernommen. */
   run(doc, dirty = null) {
+    this.runs = (this.runs || 0) + 1;
     this.old = dirty && this.styles.size ? { styles: this.styles, before: this.pseudos.before, after: this.pseudos.after } : null;
     this.dirty = dirty;
     this.styles = new Map();
@@ -96,7 +133,7 @@ export class StyleEngine {
     if (!force && prev && !this.dirty.has(el)) {
       this.styles.set(el, prev);
       for (const p of ['before', 'after']) { const s = this.old[p].get(el); if (s) this.pseudos[p].set(el, s); }
-      if (prev.display !== 'none') for (const c of el.children) if (c.type === 'element') this.visit(c, prev, false);
+      if (prev.display !== 'none') for (const c of flatChildren(el)) if (c.type === 'element') this.visit(c, prev, false);
       return;
     }
     this.computed++;
@@ -108,7 +145,7 @@ export class StyleEngine {
       const ps = this.compute(el, cs, p);
       if (ps) this.pseudos[p].set(el, ps);
     }
-    for (const c of el.children) if (c.type === 'element') this.visit(c, cs, true);
+    for (const c of flatChildren(el)) if (c.type === 'element') this.visit(c, cs, true);
   }
 
   before(el) { return this.pseudos.before.get(el); }
@@ -116,15 +153,36 @@ export class StyleEngine {
 
   /** Passende Regeln, aufsteigend nach Kaskadenpriorität. */
   match(el, pseudo = null) {
-    const out = [];
-    const test = list => {
-      if (list) for (const r of list) if (r.sel.pseudo === pseudo && matches(el, r.sel, this.state)) out.push(r);
+    const collect = (scope, ctx) => {
+      const out = [];
+      const test = list => {
+        if (list) for (const r of list) if (r.sel.pseudo === pseudo && matches(el, r.sel, ctx)) out.push(r);
+      };
+      if (scope.any.length) test(scope.any);
+      test(scope.byTag.get(el.tag));
+      if (el.id) test(scope.byId.get(el.id));
+      for (const c of el.classes) test(scope.byClass.get(c));
+      return ranked(out);
     };
-    test(this.any);
-    test(this.byTag.get(el.tag));
-    if (el.id) test(this.byId.get(el.id));
-    for (const c of el.classes) test(this.byClass.get(c));
-    return out.sort((a, b) => (b.ua - a.ua) || a.sel.weight - b.sel.weight || a.order - b.order);
+    const ua = collect(uaScope, this.state), root = rootOf(el), own = this.scopeOf(root), out = ua;
+    // Regeln aus dem Inneren einer Komponente (:host, ::slotted) weichen denen von außen.
+    if (el.shadow) {
+      const s = this.scopeOf(el.shadow);
+      out.push(...ranked(s.rules.host.filter(r => r.sel.pseudo === pseudo && matches(el, r.sel, s.ctx))));
+    }
+    if (el.parent?.shadow && !pseudo) {
+      const s = this.scopeOf(el.parent.shadow);
+      if (s.rules.slotted.length) {
+        const slot = slotOf(el);
+        if (slot) out.push(...ranked(s.rules.slotted.filter(r => r.sel.arg.some(a => matches(el, a, this.state)) && matches(slot, r.sel, s.ctx))));
+      }
+    }
+    out.push(...collect(own.rules, own.ctx));
+    if (root.host && !pseudo && el.has('part')) {
+      const o = this.scopeOf(rootOf(root.host)), names = el.get('part').split(/\s+/);
+      out.push(...ranked(o.rules.parts.filter(r => r.sel.part.every(p => names.includes(p)) && matches(root.host, r.sel, o.ctx))));
+    }
+    return out;
   }
 
   compute(el, parent, pseudo) {
@@ -158,9 +216,10 @@ export class StyleEngine {
     if (pseudo && (!spec.content || spec.content === 'none' || spec.content === 'normal')) return null;
 
     const anim = spec.animation ?? (spec['animation-name'] && `${spec['animation-name']} ${spec['animation-fill-mode'] || ''}`);
-    if (anim && this.keyframes.size) {
+    const frames = pseudo ? this.keyframes : this.scopeOf(rootOf(el)).rules.keyframes;
+    if (anim && (frames.size || this.keyframes.size)) {
       const w = anim.split(/[\s,]+/);
-      if (w.includes('forwards') || w.includes('both')) for (const n of w) for (const d of this.keyframes.get(n) || []) spec[d.name] = d.value;
+      if (w.includes('forwards') || w.includes('both')) for (const n of w) for (const d of frames.get(n) || this.keyframes.get(n) || []) spec[d.name] = d.value;
     }
 
     const cs = Object.create(BASE);
@@ -184,7 +243,9 @@ export class StyleEngine {
     }
     const d = cs.display;
     if (d === '-webkit-box' || d === '-webkit-flex') cs.display = d === '-webkit-box' ? 'block' : 'flex';
-    const pd = parent.display;
+    // display: contents erzeugt keine Box, maßgeblich ist dann die nächste darüber.
+    const pd = parent.display === 'contents' ? parent.pd : parent.display;
+    cs.pd = pd;
     if (cs.position === 'absolute' || cs.position === 'fixed' || /flex|grid/.test(pd)) cs.float = 'none';
     if (cs.float !== 'none' || cs.position === 'absolute' || cs.position === 'fixed' || pd === 'flex' || pd === 'inline-flex' || pd === 'grid' || pd === 'inline-grid' || el.parent?.type === 'document' && !pseudo) {
       cs.display = BLOCKIFY[cs.display] || cs.display;
@@ -286,7 +347,7 @@ function hints(el) {
   const a = el.attrs, t = el.tag;
   const put = (name, value) => { if (value !== null && value !== undefined) for (const [n, v] of expandDeclaration(name, value)) out.push({ name: n, value: v }); };
   const table = t === 'table' || t === 'td' || t === 'th' || t === 'tr';
-  if (table || t === 'img' || t === 'svg' || t === 'hr' || t === 'col' || t === 'video') {
+  if (table || t === 'img' || t === 'svg' || t === 'hr' || t === 'col' || t === 'video' || t === 'iframe') {
     if (a.has('width')) put('width', dim(a.get('width')));
     if (a.has('height')) put('height', dim(a.get('height')));
   }

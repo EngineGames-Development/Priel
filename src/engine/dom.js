@@ -6,6 +6,39 @@ const RAW = new Set(['script', 'style', 'noscript', 'iframe', 'xmp', 'noembed', 
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\u00a0/g, '&nbsp;');
 const escAttr = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
+/** Oberster Knoten: Dokument, Shadow-Root oder loser Teilbaum. */
+export const rootOf = n => { while (n.parent) n = n.parent; return n; };
+/** Elternknoten über die Grenze eines Shadow-Baums hinweg. */
+export const up = n => n.parent?.host || n.parent;
+export function connected(n) {
+  for (;;) { n = rootOf(n); if (n.type === 'document') return true; if (!n.host) return false; n = n.host; }
+}
+
+/** Knoten, die an dieser Stelle eines Shadow-Baums eingesetzt werden. */
+export function assigned(slot) {
+  const root = rootOf(slot), host = root.host;
+  if (!host) return [];
+  const name = slot.get('name') || '';
+  for (const e of root.elements()) if (e.tag === 'slot' && (e.get('name') || '') === name) { if (e !== slot) return []; break; }
+  return host.children.filter(c => c.type === 'element' ? (c.get('slot') || '') === name : c.type === 'text' && !name);
+}
+export const slotOf = n => {
+  const root = n.parent?.shadow;
+  if (!root || (n.type !== 'element' && n.type !== 'text')) return null;
+  const name = (n.type === 'element' && n.get('slot')) || '';
+  for (const e of root.elements()) if (e.tag === 'slot' && (e.get('name') || '') === name) return e;
+  return null;
+};
+
+/** Kinder, wie sie dargestellt werden: Shadow-Baum statt Kinder, eingesetzte Knoten statt <slot>. */
+export function flatChildren(n) {
+  if (n.shadow) return n.shadow.children;
+  if (n.tag === 'slot') { const a = assigned(n); if (a.length) return a; }
+  return n.children;
+}
+
+const adopt = (n, doc) => { n.doc = doc; for (const c of n.children) adopt(c, doc); if (n.content) adopt(n.content, doc); if (n.shadow) adopt(n.shadow, doc); };
+
 export class Node {
   constructor(type, doc) {
     this.type = type; // 'element' | 'text' | 'comment' | 'doctype' | 'document' | 'fragment'
@@ -15,7 +48,12 @@ export class Node {
   }
 
   /** kind 'self': nur dieses Element und seine Nachfahren können betroffen sein. */
-  changed(kind) { this.doc?.onMutate?.(this, kind); }
+  changed(kind) {
+    const d = this.doc;
+    if (!d) return;
+    if (kind !== 'self') d._ids = null;
+    d.onMutate?.(this, kind);
+  }
 
   get index() { return this.parent ? this.parent.children.indexOf(this) : -1; }
 
@@ -38,6 +76,7 @@ export class Node {
       return node;
     }
     node.remove();
+    if (node.doc !== this.doc) adopt(node, this.doc);
     const at = ref ? this.children.indexOf(ref) : this.children.length;
     this.children.splice(at, 0, node);
     node.parent = this;
@@ -73,7 +112,7 @@ export class Node {
     this.changed();
   }
 
-  get innerHTML() { return this.children.map(c => c.outerHTML).join(''); }
+  get innerHTML() { return (this.content || this).children.map(c => c.outerHTML).join(''); }
 
   get outerHTML() {
     if (this.type === 'text') return RAW.has(this.parent?.tag) ? this.data : esc(this.data);
@@ -92,6 +131,7 @@ export class Node {
       n.attrs = new Map(this.attrs);
     } else if (this.type === 'text') n = new Text(this.data, this.doc);
     else { n = new Node(this.type, this.doc); n.data = this.data; }
+    if (deep && this.content) for (const c of this.content.children) { const k = c.clone(true); k.parent = n.content; n.content.children.push(k); }
     if (deep) for (const c of this.children) { const k = c.clone(true); k.parent = n; n.children.push(k); }
     return n;
   }
@@ -111,6 +151,16 @@ export class Element extends Node {
     this.tag = tag;
     this.attrs = new Map();
     this._classes = null;
+    if (tag === 'template') this.content = new Node('fragment', doc);
+  }
+
+  attachShadow(mode) {
+    if (this.shadow) throw new Error('NotSupportedError: Element hat schon einen Shadow-Baum');
+    this.shadow = new Node('fragment', this.doc);
+    this.shadow.host = this;
+    this.shadow.mode = mode;
+    this.changed();
+    return this.shadow;
   }
 
   get(name) { return this.attrs.get(name) ?? null; }
@@ -138,6 +188,12 @@ export class Element extends Node {
 
   closest(fn) {
     for (let n = this; n?.type === 'element'; n = n.parent) if (fn(n)) return n;
+    return null;
+  }
+
+  /** Wie closest, aber auch aus einem Shadow-Baum hinaus. */
+  closestUp(fn) {
+    for (let n = this; n?.type === 'element'; n = up(n)) if (fn(n)) return n;
     return null;
   }
 
@@ -202,7 +258,10 @@ export class Document extends Node {
   }
 
   byId(id) {
-    for (const e of this.elements()) if (e.id === id) return e;
-    return null;
+    if (!this._ids) {
+      this._ids = new Map();
+      for (const e of this.elements()) { const i = e.attrs.get('id'); if (i && !this._ids.has(i)) this._ids.set(i, e); }
+    }
+    return this._ids.get(id) || null;
   }
 }

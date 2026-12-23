@@ -61,6 +61,7 @@ export class Layout {
     const horizontal = prop.endsWith('width');
     if (isAuto(v)) {
       if (!horizontal || v === 'auto' || v === 'none') return null;
+      if (box.inner === 'replaced') return null; // Bilder & Co.: natürliche Größe
       const i = this.intrinsic(box);
       return v === 'min-content' ? i.min : v === 'max-content' ? i.max : base == null ? i.max : Math.min(i.max, Math.max(i.min, base));
     }
@@ -332,6 +333,10 @@ export class Layout {
       return [300, r ? 300 / r : 150, r];
     }
     if (n.tag === 'video') return [300, 150, 2];
+    if (n.tag === 'canvas' || n.tag === 'iframe') {
+      const num = (k, d) => { const x = parseInt(n.get(k)); return x >= 0 ? x : d; }, w = num('width', 300), h = num('height', 150);
+      return [w, h, n.tag === 'canvas' && h ? w / h : null];
+    }
     const e = this.hEdge(box), v = this.vEdge(box);
     if (n.tag === 'textarea') return [(parseInt(n.get('cols')) || 20) * s['font-size'] * 0.56 + e, (parseInt(n.get('rows')) || 2) * lh + v, null];
     if (n.tag === 'select') return [Math.max(20, ...n.options.map(o => this.measure.width(font, o.text.trim()))) + e, lh + v, null];

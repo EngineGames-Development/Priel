@@ -39,7 +39,10 @@ export function buildDisplayList(root, { viewport, focus = null }) {
       if (img?.width && visible(s['background-color'])) ops.push({ op: 'bgimage', x, y, w, h, rad, img, color: colorOf(s, 'background-color'), size: s['mask-size'], position: s['mask-position'], repeat: s['mask-repeat'] });
       return;
     }
-    if (b === bgBox) { // Hintergrund füllt die gesamte Zeichenfläche
+    if (s['background-clip'] === 'text') {
+      const g = s['background-image'] !== 'none' && gradient(splitTop(s['background-image'], ',')[0].trim(), w, h, s.color);
+      b._textFill = g ? { x, y, w, h, ...g } : visible(s['background-color']) ? colorOf(s, 'background-color') : null;
+    } else if (b === bgBox) { // Hintergrund füllt die gesamte Zeichenfläche
       if (s['background-image'] !== 'none') image(b, 0, 0, viewport.docWidth, viewport.docHeight, [0, 0, 0, 0]);
     } else {
       if (visible(s['background-color'])) ops.push({ op: 'rect', x, y, w, h, rad, color: colorOf(s, 'background-color'), node: b.node });
@@ -53,6 +56,22 @@ export function buildDisplayList(root, { viewport, focus = null }) {
       const o = s['outline-width'];
       ops.push({ op: 'border', x: x - o, y: y - o, w: w + 2 * o, h: h + 2 * o, rad: rad.map(q => q && q + o), bw: [o, o, o, o], colors: Array(4).fill(colorOf(s, 'outline-color')), styles: Array(4).fill('solid') });
     }
+  }
+
+  /** Für Vorlesehilfen versteckt (clip: rect(0 0 0 0), clip-path: inset(50%)): nichts zeichnen. */
+  function clippedAway(s) {
+    const m = /^inset\(\s*([\d.]+)%\s*\)/.exec(s['clip-path']);
+    if (m && m[1] >= 50) return true;
+    return /^rect\(/.test(s.clip) && !/auto/.test(s.clip) && (v => v[2] - v[0] <= 1 && v[1] - v[3] <= 1)(s.clip.slice(5).split(/[\s,]+/).map(parseFloat));
+  }
+
+  /** Fläche, deren Hintergrund nur durch die Buchstaben scheint (background-clip: text). */
+  function textFill(b) {
+    for (let p = b; p; p = p.parent) {
+      if (p.style['background-clip'] === 'text' && p.inner !== 'text' && p._textFill) return p._textFill;
+      if (p.out || p.atom) break;
+    }
+    return null;
   }
 
   function image(b, x, y, w, h, rad) {
@@ -87,7 +106,7 @@ export function buildDisplayList(root, { viewport, focus = null }) {
   }
 
   function defer(c, cx) {
-    if (c.ax === undefined) return;
+    if (c.ax === undefined || (c.out === 'abs' && clippedAway(c.style))) return;
     let cl = clipStack;
     if (c.fixed) cl = [];
     else if (c.out === 'abs') {
@@ -104,7 +123,7 @@ export function buildDisplayList(root, { viewport, focus = null }) {
     if (s.visibility === 'hidden' || !f.text) return;
     const node = f.box.node, el = node?.type === 'text' ? node.parent : node;
     ops.push({
-      op: 'text', x: dx + f.x, y: dy + f.y, w: f.w, h: f.h, base: dy + f.base, text: f.text, font: fontOf(s), color: s.color,
+      op: 'text', x: dx + f.x, y: dy + f.y, w: f.w, h: f.h, base: dy + f.base, text: f.text, font: fontOf(s), color: colorOf(s, '-webkit-text-fill-color'), fill: textFill(f.box),
       ls: s['letter-spacing'] || 0, deco: decorations(f.box), size: s['font-size'], node: s['pointer-events'] === 'none' ? null : el, src: node,
     });
   }
@@ -233,13 +252,15 @@ function replaced(b, ops, focus) {
   const x = b.ax + b.b[3] + b.p[3], y = b.ay + b.b[0] + b.p[0];
   const w = Math.max(0, b.w - b.b[1] - b.b[3] - b.p[1] - b.p[3]), h = Math.max(0, b.h - b.b[0] - b.b[2] - b.p[0] - b.p[2]);
   const font = fontOf(s), size = s['font-size'];
-  const label = (t, tx, color = s.color, align = 'left') => ops.push({ op: 'text', x: tx, y, w: align === 'left' ? w : 0, h, base: y + h / 2 + size * 0.35, text: t, font, color, ls: 0, deco: [], size, align, control: true });
+  const label = (t, tx, color = colorOf(s, '-webkit-text-fill-color'), align = 'left') => ops.push({ op: 'text', x: tx, y, w: align === 'left' ? w : 0, h, base: y + h / 2 + size * 0.35, text: t, font, color, ls: 0, deco: [], size, align, control: true });
 
   if (n.tag === 'img' || n.tag === 'svg' || (n.tag === 'input' && n.get('type') === 'image')) {
     if (n._img?.width) ops.push({ op: 'image', x, y, w, h, img: n._img, fit: s['object-fit'], rad: ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map(c => resolve(s[`border-${c}-radius`], Math.min(w, h))), node: n });
     else if (n.get('alt') && n._imgState === 'error') label(n.get('alt'), x);
     return;
   }
+  if (n.tag === 'canvas') { if (n._canvas?.width && n._canvas.height) ops.push({ op: 'image', x, y, w, h, img: n._canvas, fit: s['object-fit'], rad: [0, 0, 0, 0], node: n }); return; }
+  if (n.tag === 'iframe') { ops.push({ op: 'frame', x, y, w, h, node: n }); return; }
   if (n.tag === 'video') { ops.push({ op: 'rect', x, y, w, h, rad: [0, 0, 0, 0], color: '#111' }); label('Video: im Chromium-Modus öffnen', x + 12, '#ddd'); return; }
 
   const type = n.tag === 'input' ? (n.get('type') || 'text').toLowerCase() : n.tag;
@@ -277,6 +298,17 @@ function shadows(v, color) {
     if (!inset && n.length >= 2) out.unshift({ dx: n[0], dy: n[1], blur: n[2] || 0, spread: n[3] || 0, color: c });
   }
   return out;
+}
+
+function fillOf(g, o) {
+  let f;
+  if (o.kind === 'linear') {
+    const r = o.angle * Math.PI / 180, dx = Math.sin(r) * o.len / 2, dy = -Math.cos(r) * o.len / 2;
+    const mx = o.x + o.w / 2, my = o.y + o.h / 2;
+    f = g.createLinearGradient(mx - dx, my - dy, mx + dx, my + dy);
+  } else f = g.createRadialGradient(o.x + o.cx, o.y + o.cy, 0, o.x + o.cx, o.y + o.cy, o.len || 1);
+  for (const s of o.stops) f.addColorStop(Math.max(0, Math.min(1, s.at)), s.c);
+  return f;
 }
 
 export function gradient(v, w, h, color) {
@@ -405,13 +437,14 @@ function roundRect(g, x, y, w, h, rad) {
 }
 
 /** Display List auf einen 2D-Kontext zeichnen; nur der sichtbare Ausschnitt. */
-export function raster(g, list, { width, height, scroll, scale, selection = null }) {
-  g.setTransform(scale, 0, 0, scale, 0, 0);
+export function raster(g, list, { width, height, scroll, scale, selection = null, nested = false }) {
+  if (!nested) g.setTransform(scale, 0, 0, scale, 0, 0);
   g.fillStyle = '#fff';
   g.fillRect(0, 0, width, height);
   g.fillStyle = list.background;
   g.fillRect(0, 0, width, height);
   const snap = v => Math.round(v * scale) / scale;
+  snap.scale = scale;
   g.save();
   g.translate(-scroll.x, snap(-scroll.y));
   g.textBaseline = 'alphabetic';
@@ -454,14 +487,7 @@ function draw(g, o, i, snap, selection) {
       break;
     }
     case 'gradient': {
-      let f;
-      if (o.kind === 'linear') {
-        const r = o.angle * Math.PI / 180, dx = Math.sin(r) * o.len / 2, dy = -Math.cos(r) * o.len / 2;
-        const mx = o.x + o.w / 2, my = o.y + o.h / 2;
-        f = g.createLinearGradient(mx - dx, my - dy, mx + dx, my + dy);
-      } else f = g.createRadialGradient(o.x + o.cx, o.y + o.cy, 0, o.x + o.cx, o.y + o.cy, o.len || 1);
-      for (const s of o.stops) f.addColorStop(Math.max(0, Math.min(1, s.at)), s.c);
-      g.fillStyle = f;
+      g.fillStyle = fillOf(g, o);
       roundRect(g, o.x, o.y, o.w, o.h, o.rad);
       g.fill();
       break;
@@ -484,6 +510,16 @@ function draw(g, o, i, snap, selection) {
       break;
     }
     case 'border': border(g, o, snap); break;
+    case 'frame': {
+      const p = o.node._frame;
+      if (!p?.doc) break;
+      g.save();
+      g.beginPath(); g.rect(o.x, o.y, o.w, o.h); g.clip();
+      g.translate(o.x, o.y);
+      raster(g, p.list, { width: p.viewport.width, height: p.viewport.height, scroll: p.scroll, scale: snap.scale, selection: p.selection, nested: true });
+      g.restore();
+      break;
+    }
     case 'text': {
       g.font = o.font;
       g.letterSpacing = o.ls + 'px';
@@ -494,6 +530,7 @@ function draw(g, o, i, snap, selection) {
         g.fillStyle = 'rgba(91, 61, 255, .32)';
         g.fillRect(o.x + a, o.y, b - a, o.h);
       }
+      if (o.fill) { g.fillStyle = typeof o.fill === 'string' ? o.fill : fillOf(g, o.fill); g.fillText(o.text, o.x, snap(o.base)); }
       g.fillStyle = o.color;
       g.fillText(o.text, o.x, snap(o.base));
       for (const d of o.deco) {

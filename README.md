@@ -50,7 +50,7 @@ Der eingebaute Passwortmanager speichert verschlüsselt auf deinem Computer. Er 
 - **Erweiterungen:** Chrome-Erweiterungen aus Dateien, nicht alle funktionieren
 - **Schutz vor Wiedererkennung:** erschwert es Websites, dein Gerät wiederzuerkennen
 - **Automatische Updates:** mit geprüfter Signatur
-- **Eigene Engine:** ein selbst geschriebener HTML- und CSS-Renderer als Experiment
+- **Eigene Engine:** ein selbst geschriebener HTML- und CSS-Renderer mit JavaScript, Canvas und Web Components, als Experiment zuschaltbar
 
 *Die Websites auf den Bildern sind erfunden.*
 

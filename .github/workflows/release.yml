@@ -32,6 +32,7 @@ jobs:
       - run: npm run test:core
       - run: npm run test:iso
       - run: npm run test:pw
+      - run: npm run test:engine
       - run: npm run dist
       - run: npm run release
         env: { PRIEL_UPDATE_KEY: '${{ secrets.PRIEL_UPDATE_KEY }}' }
