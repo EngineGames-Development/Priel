@@ -13,6 +13,7 @@
     "test:iso": "electron test/app-iso.js",
     "test:vpn": "electron test/app-vpn.js",
     "test:tor": "electron test/app-tor.js",
+    "shots": "electron test/shots.js",
     "vendor": "node scripts/fetch-vendor.mjs",
     "notices": "node scripts/notices.mjs",
     "dist": "npm run filters && npm run notices && electron-builder --win nsis --publish never",
