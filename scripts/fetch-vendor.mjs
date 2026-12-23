@@ -20,7 +20,6 @@ const TEXT = {
   'filters/easyprivacy.txt': 'https://easylist.to/easylist/easyprivacy.txt',
   'filters/easylistgermany.txt': 'https://easylist.to/easylistgermany/easylistgermany.txt',
   'filters/urlhaus.txt': 'https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-domains-online.txt',
-  'filters/phishing.txt': 'https://phish.co.za/latest/phishing-domains-ACTIVE.txt',
   'LICENSE-phishing.txt': 'https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/LICENSE',
   'LICENSE-wireproxy.txt': 'https://raw.githubusercontent.com/windtf/wireproxy/v1.1.3/LICENSE',
 };
@@ -28,9 +27,24 @@ const curl = process.platform === 'win32' ? path.join(process.env.SystemRoot, 'S
 const run = promisify(execFile);
 const get = async u => (await run(curl, ['-fsSL', '--max-time', '80', '--retry', '2', u], { encoding: 'buffer', maxBuffer: 1 << 28 })).stdout;
 
+/** Der Anbieter sperrt häufige Abrufe. Dann gilt die Liste der letzten Priel-Version weiter, statt ein Sicherheitsupdate zu verhindern. */
+async function phishing() {
+  const txt = path.join(out, 'filters/phishing.txt'), bin = path.join(out, 'filters/phishing.bin');
+  try {
+    const t = await get('https://phish.co.za/latest/phishing-domains-ACTIVE.txt');
+    if (t.length < 1e6 || /<html/i.test(t.subarray(0, 500).toString())) throw new Error('unbrauchbar');
+    writeFileSync(txt, t); console.log('ok filters/phishing.txt');
+  } catch {
+    const b = await get('https://github.com/EngineGames-Development/priel/releases/latest/download/phishing.bin');
+    if (b.length < 1e6 || b.length % 8) throw new Error('Phishing-Liste unbrauchbar');
+    rmSync(txt, { force: true }); writeFileSync(bin, b); console.log('ok phishing.bin aus der letzten Version (Anbieter nicht erreichbar)');
+  }
+}
+
 mkdirSync(path.join(out, 'filters'), { recursive: true });
 mkdirSync(path.join(out, 'tor'), { recursive: true });
 await Promise.all([
+  phishing(),
   ...BIN.map(async b => {
     const data = await get(b.url), sha = createHash('sha256').update(data).digest('hex');
     if (sha !== b.sha) throw new Error(`${b.name}: Prüfsumme stimmt nicht (${sha})`);

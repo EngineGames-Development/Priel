@@ -5,3 +5,4 @@ vendor/wireproxy.exe
 vendor/tor/lyrebird.exe
 vendor/filters/
 *.pem
+shots/

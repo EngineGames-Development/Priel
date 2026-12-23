@@ -15,6 +15,7 @@ jobs:
         run: if [ -n "$K" ]; then echo ready=yes >> "$GITHUB_OUTPUT"; else echo "::notice::PRIEL_UPDATE_KEY fehlt, kein Release."; fi
         env: { K: '${{ secrets.PRIEL_UPDATE_KEY }}' }
   build:
+    env: { SHOTS: shots }
     needs: key
     if: needs.key.outputs.ready == 'yes'
     runs-on: windows-latest
@@ -34,5 +35,8 @@ jobs:
       - run: npm run dist
       - run: npm run release
         env: { PRIEL_UPDATE_KEY: '${{ secrets.PRIEL_UPDATE_KEY }}' }
-      - run: gh release create v1.2.${{ github.run_number }} dist/Priel-Setup.exe dist/latest.json dist/latest.json.sig --title "Priel 1.2.${{ github.run_number }}" --generate-notes
+      - run: gh release create v1.2.${{ github.run_number }} dist/Priel-Setup.exe dist/latest.json dist/latest.json.sig dist/phishing.bin --title "Priel 1.2.${{ github.run_number }}" --notes-file dist/notes.md
         env: { GH_TOKEN: '${{ github.token }}' }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: bilder, path: shots, if-no-files-found: ignore }
